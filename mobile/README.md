@@ -41,7 +41,7 @@ browser the https address shows a certificate warning — use the app, or the ht
 New stories from reporters you follow, likes and comments on your stories (owner 2026-10-02). Needs one Firebase
 project (console.firebase.google.com):
 
-1. **The app:** Project settings → Your apps → Add app → Android, package name **`in.webnews.app`** (exactly — a
+1. **The app:** Project settings → Your apps → Add app → Android, package name **`com.webnewsx.app`** (exactly — a
    different package makes the build fail with "No matching client found"). Download `google-services.json` into
    `mobile/android/app/`, then rebuild the APK (above). Without the file the app still builds and runs, just without
    push (the site checks first: `PushSupport`, MainActivity).
@@ -67,7 +67,7 @@ WEBNEWS_URL=https://your-domain npx cap sync
 
 then build in Android Studio (Build → Generate Signed App Bundle → upload to Google Play) and Xcode
 (Product → Archive → upload to App Store Connect). Needs a Google Play developer account ($25 once) and an Apple
-Developer account ($99/year). App id: `in.webnews.app`.
+Developer account ($99/year). App id: `com.webnewsx.app`.
 
 ## Notes
 
@@ -75,7 +75,7 @@ Developer account ($99/year). App id: `in.webnews.app`.
 - "Continue with Google" uses the phone's own account picker (`@capgo/capacitor-social-login`; Google blocks its web
   sign-in page inside app web views). The site sends the ID token to the backend, which checks it against
   `GOOGLE_CLIENT_ID` (frontend `NEXT_PUBLIC_GOOGLE_CLIENT_ID` = the same Web client ID). Android needs an **Android**
-  OAuth client in the same Google Cloud project: package `in.webnews.app` + the SHA-1 of the key that signs the APK
+  OAuth client in the same Google Cloud project: package `com.webnewsx.app` + the SHA-1 of the key that signs the APK
   (debug: `keytool -list -v -keystore ~/.android/debug.keystore -storepass android`; Play: the app signing key's
   SHA-1 from Play Console). iOS still needs its own iOS OAuth client before Google shows there.
 - Change a setting in `capacitor.config.ts` → run `npx cap sync` again.

@@ -16,7 +16,7 @@ const url = (process.env.WEBNEWS_URL || "http://localhost:3000").replace(/\/+$/,
 writeFileSync(join(process.cwd(), "www", "app-url.js"), `window.WEBNEWS_URL = ${JSON.stringify(`${url}/`)};\n`);
 
 const config: CapacitorConfig = {
-  appId: "in.webnews.app",
+  appId: "com.webnewsx.app",
   appName: "WebNewsX",
   webDir: "www",
   backgroundColor: "#FFFFFF",
