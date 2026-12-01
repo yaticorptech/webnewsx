@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { db, type Executor } from "../db/client.js";
 import { conversation, conversationMember, follow, message, notification, user } from "../db/schema.js";
 import { decodeCursor, paginate } from "../lib/cursor.js";
@@ -26,6 +26,7 @@ import {
   type UnreadMessages,
 } from "../shared/contracts.js";
 import { isUuid } from "./shared.js";
+import { isBlockedEitherWay } from "./blocks.js";
 
 /*
  * Messages, groups and communities (owner 2026-09-30, "like Instagram"). Every chat is a `conversation` with members;
@@ -155,6 +156,17 @@ type Content =
  * and pings every member's tabs.
  */
 export async function postMessage(executor: Executor, conv: Pick<ConversationRecord, "id" | "kind">, senderId: string, content: Content): Promise<string> {
+  // A direct chat goes quiet once either side blocks the other (owner 2026-12-01); its history stays.
+  if (conv.kind === "direct") {
+    const [other] = await executor
+      .select({ userId: conversationMember.userId })
+      .from(conversationMember)
+      .where(and(eq(conversationMember.conversationId, conv.id), ne(conversationMember.userId, senderId)))
+      .limit(1);
+    if (other && (await isBlockedEitherWay(senderId, other.userId, executor))) {
+      throw new ApiError(403, "blocked", "You can't message this account.");
+    }
+  }
   const row = returned(await executor
     .insert(message)
     .values({
@@ -226,6 +238,7 @@ export function pingBell(executor: Executor, userId: string): Promise<void> {
 /** Your one chat with `otherId` (created on first use; the other person's side is a request unless they follow you). */
 export async function ensureDirect(executor: Executor, viewerId: string, otherId: string): Promise<ConversationRecord> {
   if (viewerId === otherId) throw new ApiError(400, "cannot_message_self", "You can't message yourself");
+  if (await isBlockedEitherWay(viewerId, otherId, executor)) throw new ApiError(403, "blocked", "You can't message this account.");
   const directKey = [viewerId, otherId].sort().join(":");
   const [created] = await executor.insert(conversation).values({ kind: "direct", directKey }).onConflictDoNothing().returning();
   const conv = created ?? (await executor.select().from(conversation).where(eq(conversation.directKey, directKey)).limit(1))[0];

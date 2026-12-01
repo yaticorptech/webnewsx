@@ -26,6 +26,7 @@ import {
 } from "../shared/contracts.js";
 import { badgeLevelSql, beforeCursor, descNullsLast, isUuid } from "./shared.js";
 import { shownCount } from "../lib/demo-engagement.js";
+import { notBlockedWith } from "./blocks.js";
 
 /* ─────────────── Visibility (SPEC §3.11) ─────────────── */
 
@@ -246,8 +247,15 @@ function toVideo(row: VideoColumns): ArticleVideo | null {
   return { url: row.videoUrl, width: row.videoWidth, height: row.videoHeight, durationMs: row.videoDurationMs };
 }
 
+/**
+ * Story cards with their author. A signed-in viewer never gets stories from an account they blocked or that blocked
+ * them (owner 2026-12-01) — checked in the join, so every feed, search and profile grid built on this follows it.
+ */
 export function selectCards(viewerId: string | null, executor: Executor = db) {
-  return executor.select(cardColumns(viewerId)).from(article).innerJoin(user, eq(user.id, article.authorId));
+  return executor
+    .select(cardColumns(viewerId))
+    .from(article)
+    .innerJoin(user, viewerId ? and(eq(user.id, article.authorId), notBlockedWith(viewerId, article.authorId)) : eq(user.id, article.authorId));
 }
 
 const cardCursor = (card: ArticleCard) => ({ at: new Date(card.publishedAt), id: card.id });

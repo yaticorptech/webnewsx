@@ -17,6 +17,7 @@ import { clampLimit } from "../queries/shared.js";
 import { listNotices, markNoticesRead } from "../queries/notices.js";
 import { listNotifications, listReportedStories, markNotificationsRead } from "../queries/notifications.js";
 import { createContactMessage } from "../queries/contact.js";
+import { listBlocked } from "../queries/blocks.js";
 import { registerPushDevice, removePushDevice, setPushNotifications } from "../queries/push.js";
 import { listSaved } from "../queries/social.js";
 import { hasPasswordLogin } from "../lib/desk-sign-in.js";
@@ -106,6 +107,9 @@ export function meRoutes({ limiter }: RouteDeps) {
   });
 
   // PUT /api/me/push-notifications { enabled } → `{ pushNotifications }` — Settings → Notifications (owner 2026-10-02).
+  // GET /api/me/blocked → { items: BlockedAccount[] } — Settings → Blocked accounts (owner 2026-12-01).
+  app.get("/blocked", requireOnboarded, async (c) => c.json({ items: await listBlocked(mustViewer(c).id) }));
+
   app.put("/push-notifications", requireOnboarded, async (c) => {
     const { enabled } = await readJson(c, pushSettingSchema);
     return c.json({ pushNotifications: await setPushNotifications(mustViewer(c).id, enabled) });

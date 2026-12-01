@@ -138,6 +138,7 @@ import type {
   PressPassResponse,
   PressPassUpdateInput,
   ProfileData,
+  BlockedAccount,
   ReadResult,
   ResolveFlagsResult,
   ReviewApproveResult,
@@ -669,6 +670,12 @@ export const api = {
   /** GET /api/users/:username — ProfileData (404 when unknown / not onboarded). */
   profile: (username: string, signal?: AbortSignal) =>
     request<ProfileData>(`/api/users/${enc(username)}`, { signal }),
+
+  /** POST / DELETE /api/users/:username/block (owner 2026-12-01) — also ends any follow between the two. */
+  block: (username: string) => request<{ blocked: boolean }>(`/api/users/${enc(username)}/block`, { method: "POST" }),
+  unblock: (username: string) => request<{ blocked: boolean }>(`/api/users/${enc(username)}/block`, { method: "DELETE" }),
+  /** GET /api/me/blocked — Settings → Blocked accounts. */
+  blocked: (signal?: AbortSignal) => request<{ items: BlockedAccount[] }>("/api/me/blocked", { signal }),
 
   follow: (username: string) => request<FollowResult>(`/api/users/${enc(username)}/follow`, { method: "POST" }),
   unfollow: (username: string) => request<FollowResult>(`/api/users/${enc(username)}/follow`, { method: "DELETE" }),

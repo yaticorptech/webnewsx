@@ -11,6 +11,7 @@ import { findActivePass, toPassSummary, toProfilePress } from "./press-pass.js";
 import { profileMembership } from "./memberships.js";
 import { toReporterLevel } from "../lib/roles.js";
 import { badgeLevelSql, beforeCursor, descNullsLast } from "./shared.js";
+import { blockBetween, notBlockedWith } from "./blocks.js";
 
 type ViewerRecord = Pick<
   UserRecord,
@@ -134,6 +135,10 @@ export async function getProfile(username: string, viewer: { id: string; role: s
   const viewerId = viewer?.id ?? null;
   const record = await findProfileUser(username, { includeSuspended: viewer?.role === "admin" });
   if (!record || !record.username) return null;
+  // Blocks (owner 2026-12-01): an account that blocked the viewer is "not found" to them; one the viewer blocked shows
+  // its name with Unblock (its stories are already left out by selectCards).
+  const block = await blockBetween(viewerId, record.id);
+  if (block.byThem && viewer?.role !== "admin") return null;
   const [counts, follows, pass, membership] = await Promise.all([
     profileCounts(record.id),
     viewerFollows(viewerId, record.id),
@@ -152,7 +157,7 @@ export async function getProfile(username: string, viewer: { id: string; role: s
       accountType: record.accountType,
     },
     counts,
-    viewer: { isSelf: viewerId === record.id, follows },
+    viewer: { isSelf: viewerId === record.id, follows, blocked: block.byViewer },
     press: pass ? toProfilePress(pass) : null,
     membership,
   };
@@ -273,6 +278,7 @@ export async function searchUsers(q: string, viewerId: string | null, limit: num
         isNotNull(user.onboardedAt),
         isNotNull(user.username),
         isNull(user.suspendedAt),
+        notBlockedWith(viewerId, USER_ID),
         or(ilike(user.username, containsPattern(needle)), ilike(user.name, containsPattern(needle))),
       ),
     )

@@ -10,6 +10,7 @@ import { listForYou } from "../queries/foryou.js";
 import { listHeadlines } from "../queries/headlines.js";
 import { clampLimit } from "../queries/shared.js";
 import { listTrending } from "../queries/trending.js";
+import { blockedUsernames } from "../queries/blocks.js";
 import { CATEGORY_VALUES, DISTRICT_CATEGORY, FEED_TAB_VALUES, KARNATAKA_DISTRICTS, PRESS_LANGUAGE_VALUES } from "../shared/contracts.js";
 import type { AppEnv } from "../types.js";
 
@@ -88,7 +89,9 @@ export function feedRoutes() {
   app.get("/trending", async (c) => {
     const limit = clampLimit(c.req.query("limit"), TRENDING_SIZE, TRENDING_MAX);
     const items = await cached(`feed:trending:${limit}`, TRENDING_TTL, () => listTrending(limit));
-    return c.json({ items });
+    // The list is shared and cached; blocked accounts (either way) come out per reader (owner 2026-12-01).
+    const blocked = await blockedUsernames(c.get("viewer")?.id ?? null);
+    return c.json({ items: blocked.size > 0 ? items.filter((item) => !blocked.has(item.author.username)) : items });
   });
 
   return app;

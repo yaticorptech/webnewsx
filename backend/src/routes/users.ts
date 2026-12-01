@@ -9,6 +9,7 @@ import { rateLimit } from "../middleware/rate-limit.js";
 import { listAuthorPublished, listDrafts } from "../queries/articles.js";
 import { clampLimit } from "../queries/shared.js";
 import { setFollow } from "../queries/social.js";
+import { isBlockedEitherWay, setBlock } from "../queries/blocks.js";
 import { findProfileUser, getProfile, listFollowUsers, listTopPublishers } from "../queries/users.js";
 import { followNotifySchema, USERNAME_REGEX } from "../shared/contracts.js";
 import { and, eq } from "drizzle-orm";
@@ -54,7 +55,21 @@ export function userRoutes({ limiter }: RouteDeps) {
       const viewer = mustViewer(c);
       const target = await profileOr404(c);
       if (target.id === viewer.id) throw new ApiError(400, "cannot_follow_self", "You can't follow yourself");
+      if (method === "post" && (await isBlockedEitherWay(viewer.id, target.id))) {
+        throw new ApiError(403, "blocked", "You can't follow this account.");
+      }
       return c.json(await setFollow(viewer.id, target.id, method === "post"));
+    });
+  }
+
+  // POST / DELETE /api/users/:username/block → { blocked } (owner 2026-12-01, Google Play's UGC rule). Blocking also
+  // ends any follow between the two; their stories, comments and messages stay apart both ways (queries/blocks.ts).
+  for (const method of ["post", "delete"] as const) {
+    app[method]("/:username/block", requireOnboarded, socialLimit, async (c) => {
+      const viewer = mustViewer(c);
+      const target = await profileOr404(c);
+      if (target.id === viewer.id) throw new ApiError(400, "cannot_block_self", "You can't block yourself");
+      return c.json(await setBlock(viewer.id, target.id, method === "post"));
     });
   }
 

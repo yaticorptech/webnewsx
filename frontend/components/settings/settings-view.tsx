@@ -23,6 +23,7 @@ import {
   Lock,
   Globe,
   Plug,
+  Ban,
 } from "lucide-react";
 import { AI_STATUS_KEY, GeminiKeyGuide } from "@/components/composer/ai-writer";
 import Link from "next/link";
@@ -65,6 +66,7 @@ import {
 } from "@/lib/shared/contracts";
 import { EarningsDashboard } from "@/components/memberships/earnings-dashboard";
 import { MyMembershipsCard } from "@/components/memberships/my-memberships";
+import { BlockedCard } from "./blocked-card";
 import { ConnectedAccounts } from "./connected-accounts";
 import { DomainSettings } from "./domain-settings";
 import { PublishingApiCard } from "./publishing-api";
@@ -73,7 +75,7 @@ import { NewsroomCard } from "./newsroom-card";
 import { NotificationsCard } from "./notifications-card";
 import { SpotlightCard } from "./spotlight-card";
 
-type SectionKey = "drafts" | "my-memberships" | "newsroom" | "spotlight" | "press-meet" | "membership" | "ai" | "domain" | "api" | "notifications" | "connected" | "password" | "help";
+type SectionKey = "drafts" | "my-memberships" | "newsroom" | "spotlight" | "press-meet" | "membership" | "ai" | "domain" | "api" | "notifications" | "connected" | "blocked" | "password" | "help";
 /** `href`: an option that opens its own page (Newsroom — owner 2026-10-09, moved here from the account menu). */
 type Section = { key: SectionKey; label: string; hint: string; icon: LucideIcon; href?: string };
 
@@ -91,6 +93,7 @@ const SECTIONS: Record<SectionKey, Section> = {
   api: { key: "api", label: "Publishing API", hint: "Post from your own website or app", icon: Plug },
   notifications: { key: "notifications", label: "Notifications", hint: "Push on this phone, on or off", icon: BellRing },
   connected: { key: "connected", label: "Connected accounts", hint: "Instagram, Facebook, log out", icon: Link2 },
+  blocked: { key: "blocked", label: "Blocked accounts", hint: "People you blocked, unblock", icon: Ban },
   password: { key: "password", label: "Reset password", hint: "Change your login password", icon: KeyRound },
   help: { key: "help", label: "Help center", hint: "Answers and how to reach us", icon: LifeBuoy },
 };
@@ -126,6 +129,7 @@ export function SettingsView({ verifiedReporter }: { verifiedReporter: boolean }
     ...(writer ? [SECTIONS.api] : []),
     ...(inApp ? [SECTIONS.notifications] : []),
     SECTIONS.connected,
+    SECTIONS.blocked,
     SECTIONS.password,
     SECTIONS.help,
   ];
@@ -254,6 +258,8 @@ export function SettingsView({ verifiedReporter }: { verifiedReporter: boolean }
           <DomainSettings />
         ) : current.key === "api" ? (
           <PublishingApiCard />
+        ) : current.key === "blocked" ? (
+          <BlockedCard />
         ) : account.isPending ? (
           <SettingsSkeleton />
         ) : account.isError ? (

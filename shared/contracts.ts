@@ -744,6 +744,16 @@ export type SaveArticleResponse =
   /** Scheduled (owner 2026-11-06): a draft that goes live on its own at `scheduledAt`. */
   | { status: "scheduled"; article: DraftDetail & { status: "draft"; slug: null }; scheduledAt: string };
 
+/** Settings → Blocked accounts (owner 2026-12-01): one account the viewer has blocked. */
+export type BlockedAccount = {
+  id: string;
+  username: string;
+  name: string;
+  image: string | null;
+  reporterLevel: ReporterLevel | null;
+  blockedAt: string;
+};
+
 export type UserRow = {
   id: string;
   username: string;
@@ -922,7 +932,8 @@ export type ProfileData = {
     accountType?: AccountType;
   };
   counts: { articles: number; followers: number; following: number };
-  viewer: { isSelf: boolean; follows: boolean };
+  /** `blocked`: the viewer has blocked this account (owner 2026-12-01) — the page shows only Unblock. Always sent. */
+  viewer: { isSelf: boolean; follows: boolean; blocked?: boolean };
   /** Active Press Pass (null for readers). Always sent by the API. */
   press?: ProfilePress | null;
   /**

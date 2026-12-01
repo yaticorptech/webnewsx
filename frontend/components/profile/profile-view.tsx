@@ -323,6 +323,30 @@ export function ProfileView({ profile: initialProfile, initialPublished, initial
 
   /* ─────────── Render ─────────── */
 
+  // An account the viewer blocked (owner 2026-12-01): its name, Unblock and a plain note — no stories or tabs.
+  if (profile.viewer.blocked && !isSelf) {
+    return (
+      <div data-page="profile" data-grid-page="" className="flex flex-col gap-4 sm:gap-5">
+        <ProfileHeader
+          user={profile.user}
+          isSelf={false}
+          initialFollowing={false}
+          verified={profile.press?.level === "verified" || profile.user.role === "admin"}
+          counts={counts}
+          onOpenList={openList}
+          blocked
+        />
+        <section aria-label="Blocked account" className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
+          <p className="font-wide text-lg font-black text-ink">You blocked {handleText(username)}</p>
+          <p className="max-w-md text-[0.9375rem] leading-relaxed text-ink-2">
+            You won&rsquo;t see their stories or comments, and you can&rsquo;t follow or message each other. Unblock them to
+            see their stories again.
+          </p>
+        </section>
+      </div>
+    );
+  }
+
   return (
     // data-page="profile": the masthead drops its category row here (globals.css).
     <div data-page="profile" data-grid-page="" data-no-swipe="tabs" className="flex flex-col gap-4 sm:gap-5">

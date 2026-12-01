@@ -7,6 +7,8 @@ import { notifyCommented } from "./notifications.js";
 import { toReporterLevel } from "../lib/roles.js";
 import { extractMentions, type ArticleComment, type CommentGif, type CommentLikeResult, type Page, type Role } from "../shared/contracts.js";
 import { visibleWhere } from "./articles.js";
+import { isBlockedEitherWay, notBlockedWith } from "./blocks.js";
+import { ApiError } from "../lib/errors.js";
 import { badgeLevelSql, beforeCursor, isUuid } from "./shared.js";
 
 /** Who is looking (null = signed out): decides `liked` and `canDelete`. */
@@ -115,7 +117,12 @@ export async function listComments(
   const storyAuthorId = await visibleStoryAuthor(articleId);
   if (!storyAuthorId) return null;
   const cursor = decodeCursor(cursorRaw);
-  const conditions: SQL[] = [eq(articleComment.articleId, articleId), isNull(articleComment.parentId), sql`${user.suspendedAt} is null`];
+  const conditions: SQL[] = [
+    eq(articleComment.articleId, articleId),
+    isNull(articleComment.parentId),
+    sql`${user.suspendedAt} is null`,
+    notBlockedWith(viewer?.id ?? null, articleComment.authorId),
+  ];
   if (cursor) conditions.push(beforeCursor(articleComment.createdAt, articleComment.id, cursor, "uuid"));
   const rows = await db
     .select(commentColumns(viewer?.id ?? null))
@@ -137,7 +144,14 @@ export async function listReplies(articleId: string, parentId: string, viewer: C
     .select(commentColumns(viewer?.id ?? null))
     .from(articleComment)
     .innerJoin(user, eq(user.id, articleComment.authorId))
-    .where(and(eq(articleComment.articleId, articleId), eq(articleComment.parentId, parentId), sql`${user.suspendedAt} is null`))
+    .where(
+      and(
+        eq(articleComment.articleId, articleId),
+        eq(articleComment.parentId, parentId),
+        sql`${user.suspendedAt} is null`,
+        notBlockedWith(viewer?.id ?? null, articleComment.authorId),
+      ),
+    )
     .orderBy(asc(articleComment.createdAt), asc(articleComment.id))
     .limit(REPLIES_MAX);
   return toComments(rows, viewer, storyAuthorId);
@@ -164,6 +178,10 @@ export async function addComment(
       .for("update", { of: article })
       .limit(1);
     if (!story) return null;
+    // No commenting on the stories of an account you blocked or that blocked you (owner 2026-12-01).
+    if (await isBlockedEitherWay(author.id, story.authorId, tx)) {
+      throw new ApiError(403, "blocked", "You can't comment on this account's stories.");
+    }
     let threadId: string | null = null;
     if (parentId) {
       const [parent] = await tx

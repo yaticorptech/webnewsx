@@ -1,8 +1,10 @@
 "use client";
 
-import { PenLine, Presentation } from "lucide-react";
+import { Ban, MoreHorizontal, PenLine, Presentation, Undo2 } from "lucide-react";
 import { motion } from "motion/react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { BlockConfirm } from "@/components/follow/block-user";
+import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { UserHandle } from "@/components/brand/user-handle";
 import { FollowButton } from "@/components/follow/follow-button";
 import { MessageButton } from "@/components/messages/message-button";
@@ -26,6 +28,8 @@ export type ProfileHeaderProps = {
   counts: ProfileData["counts"];
   onOpenList: (kind: FollowListKind) => void;
   onShowArticles?: () => void;
+  /** The viewer has blocked this account (owner 2026-12-01): Unblock replaces Follow · Message. */
+  blocked?: boolean;
 };
 
 /**
@@ -33,7 +37,8 @@ export type ProfileHeaderProps = {
  * a black version was tried and put back, owner 2026-10-09). Wide screens, Instagram's web layout: the portrait on the left; beside it the name with the actions on the same
  * line, then the counts in a row ("5 Articles · 3 Followers · 4 Following"), the @handle and the bio. Phones,
  * Instagram's app layout: the portrait beside the three counts, then the name, @handle and bio, then the actions in
- * one full-width row. Own profile: Edit profile · Press meet · Share; someone else's: Follow · Message · Share.
+ * one full-width row. Own profile: Edit profile · Press meet · Share; someone else's: Follow · Message · Share · More
+ * (Block). An account the viewer blocked: Unblock · Share · More.
  */
 export function ProfileHeader({
   user,
@@ -43,7 +48,9 @@ export function ProfileHeader({
   counts,
   onOpenList,
   onShowArticles,
+  blocked = false,
 }: ProfileHeaderProps) {
+  const [confirm, setConfirm] = useState<"block" | "unblock" | null>(null);
   return (
     <section aria-labelledby="profile-name" className="card px-4 py-4 sm:px-8 sm:py-6">
       {/* The page's back arrow lives here on profiles (owner 2026-09-28; the shell's one is hidden, globals.css), in
@@ -87,7 +94,12 @@ export function ProfileHeader({
         )}
 
         {/* Phones: two equal buttons and the share icon in one row; wider screens: beside the name, with labels. */}
-        <div className="grid grid-cols-[1fr_1fr_auto] gap-2.5 [grid-area:actions] sm:flex sm:items-center sm:gap-2">
+        <div
+          className={cn(
+            "grid gap-2.5 [grid-area:actions] sm:flex sm:items-center sm:gap-2",
+            isSelf ? "grid-cols-[1fr_1fr_auto]" : "grid-cols-[1fr_1fr_auto_auto]",
+          )}
+        >
           {isSelf ? (
             <>
               <Button href="/settings/profile" leftIcon={<PenLine aria-hidden />} className={PHONE_FIT}>
@@ -97,6 +109,10 @@ export function ProfileHeader({
                 <span className="truncate">Press meet</span>
               </Button>
             </>
+          ) : blocked ? (
+            <Button leftIcon={<Undo2 aria-hidden />} onClick={() => setConfirm("unblock")} className="col-span-2 max-sm:min-w-0">
+              Unblock
+            </Button>
           ) : (
             <>
               <FollowButton username={user.username} initialFollowing={initialFollowing} className="max-sm:min-w-0" />
@@ -111,8 +127,24 @@ export function ProfileHeader({
             compact
             className="max-sm:size-10 max-sm:px-0 max-sm:[&>span]:sr-only"
           />
+          {!isSelf && (
+            // More: Block / Unblock (owner 2026-12-01, Google Play's user-generated-content rule).
+            <DropdownMenu
+              label="More options"
+              align="end"
+              items={[
+                blocked
+                  ? { label: `Unblock @${user.username}`, icon: <Undo2 aria-hidden />, onSelect: () => setConfirm("unblock") }
+                  : { label: `Block @${user.username}`, icon: <Ban aria-hidden />, danger: true, onSelect: () => setConfirm("block") },
+              ]}
+              triggerClassName="inline-flex size-10 items-center justify-center rounded-full border border-border-strong bg-surface text-ink-2 transition-colors hover:border-brand hover:text-brand aria-expanded:border-brand aria-expanded:text-brand [&_svg]:size-5"
+              trigger={<MoreHorizontal aria-hidden strokeWidth={2.25} />}
+              menuClassName="min-w-52"
+            />
+          )}
         </div>
       </motion.div>
+      {!isSelf && <BlockConfirm username={user.username} action={confirm} onClose={() => setConfirm(null)} />}
     </section>
   );
 }

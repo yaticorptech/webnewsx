@@ -79,6 +79,7 @@ export const qk = {
   ownedArticle: (id: string) => ["owned-article", id] as const,
 
   profile: (username: string) => ["profile", username] as const,
+  blocked: ["blocked"] as const,
   userArticles: (username: string) => ["user-articles", username] as const,
   /**
    * "More from @publisher" reels under a story (the publisher's newest stories; + viewer id, like feeds). Nested under

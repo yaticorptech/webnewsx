@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Eraser, Info, LogOut, MoreVertical, Trash2 } from "lucide-react";
+import { Ban, Eraser, Info, LogOut, MoreVertical, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BlockConfirm } from "@/components/follow/block-user";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, type DropdownItem } from "@/components/ui/dropdown-menu";
@@ -52,8 +53,12 @@ type Confirm = "clear" | "remove" | null;
 /** The chat header's ⋮: Details · Clear chat · Delete chat (or Leave), each confirmed first. */
 export function ChatMenu({ chat, onInfo }: { chat: ConversationDetail; onInfo: () => void }) {
   const { clear, remove, removeLabel, canRemove } = useChatActions(chat);
+  const viewer = useViewer();
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [blockOpen, setBlockOpen] = useState(false);
   const direct = chat.kind === "direct";
+  // A direct chat's ⋮ also blocks the other person (owner 2026-12-01).
+  const other = direct ? chat.members.find((m) => m.user.id !== viewer?.id)?.user : undefined;
 
   const items: DropdownItem[] = [
     { label: "Details", icon: <Info aria-hidden />, onSelect: onInfo },
@@ -62,6 +67,9 @@ export function ChatMenu({ chat, onInfo }: { chat: ConversationDetail; onInfo: (
   ];
   if (canRemove) {
     items.push({ label: removeLabel, icon: direct ? <Trash2 aria-hidden /> : <LogOut aria-hidden />, danger: true, onSelect: () => setConfirm("remove") });
+  }
+  if (other?.username) {
+    items.push({ label: `Block @${other.username}`, icon: <Ban aria-hidden />, danger: true, onSelect: () => setBlockOpen(true) });
   }
 
   const busy = clear.isPending || remove.isPending;
@@ -121,6 +129,7 @@ export function ChatMenu({ chat, onInfo }: { chat: ConversationDetail; onInfo: (
           </>
         }
       />
+      {other?.username && <BlockConfirm username={other.username} action={blockOpen ? "block" : null} onClose={() => setBlockOpen(false)} />}
     </>
   );
 }

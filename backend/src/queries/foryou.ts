@@ -3,6 +3,7 @@ import { db } from "../db/client.js";
 import { diversify, encodeRankCursor, RANKING, type RankCursor } from "../lib/ranking.js";
 import { SPOTLIGHT_RANKING, type ArticleCard, type Page } from "../shared/contracts.js";
 import { activeSpotlightSql, listEditorsPicks, toCard, VISIBLE_SQL, type CardRow } from "./articles.js";
+import { notBlockedRaw } from "./blocks.js";
 import { BADGE_LEVEL_U } from "./shared.js";
 
 /** Numeric constants are inlined (not bound) so PostgreSQL resolves power()/interval types unambiguously. */
@@ -96,7 +97,7 @@ export function forYouQuery(opts: ForYouOptions, asOf: Date, offset: number, pic
           / power(greatest(extract(epoch from (${at} - a.published_at)) / 3600.0, 0)::float8 + ${num(RANKING.ageOffsetHours)}, ${num(RANKING.gravity)}) as hot
       from article a
       join "user" u on u.id = a.author_id
-      where ${VISIBLE_SQL} and a.pinned_at is null
+      where ${VISIBLE_SQL} and a.pinned_at is null and ${notBlockedRaw(viewer, "a.author_id")}
         and a.published_at <= ${at} and a.published_at > ${at} - ${days(RANKING.windowDays)}
     ),
     floor as (
@@ -138,7 +139,7 @@ export function forYouQuery(opts: ForYouOptions, asOf: Date, offset: number, pic
         select a.id, a.published_at, false as spot, 1 as tier, null::float8 as k
         from article a
         join "user" u on u.id = a.author_id
-        where ${VISIBLE_SQL} and a.pinned_at is null
+        where ${VISIBLE_SQL} and a.pinned_at is null and ${notBlockedRaw(viewer, "a.author_id")}
           and a.published_at <= ${at} - ${days(RANKING.windowDays)}
         order by a.published_at desc nulls last, a.id desc
         limit ${upTo}

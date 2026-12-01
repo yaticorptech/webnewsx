@@ -631,6 +631,13 @@
       "when": 1794548869048,
       "tag": "0089_social_post_removal",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796111589664,
+      "tag": "0090_user_block",
+      "breakpoints": true
     }
   ]
 }

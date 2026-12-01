@@ -419,6 +419,29 @@ export const articleView = pgTable(
   ],
 );
 
+/**
+ * Blocked accounts (owner 2026-12-01, Google Play's user-generated-content rule): the blocker no longer sees the
+ * blocked account's stories, comments or profile content, and the two can't follow or message each other — both ways,
+ * like Instagram. Blocking also removes any follow between them (queries/blocks.ts).
+ */
+export const userBlock = pgTable(
+  "user_block",
+  {
+    blockerId: text("blocker_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: tsMs("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.blockerId, t.blockedId] }),
+    index("user_block_blocked_idx").on(t.blockedId),
+    check("user_block_not_self", sql`${t.blockerId} <> ${t.blockedId}`),
+  ],
+);
+
 export const follow = pgTable(
   "follow",
   {
