@@ -6,9 +6,9 @@ export const COMPANY = {
   brand: "WebNewsX",
   legalName: "Webnews Network Private Limited",
   country: "India",
-  // contact@webnews.in removed — webnews.in is a separate domain (owner 2026-11-20); the owner adds WebNewsX's own
-  // address later. While empty, every "write to us" points at /contact instead (CONTACT below).
-  email: "" as string,
+  // Owner 2026-12-01: contact@webnews.in is WebNewsX's public contact again (Google Play's news declaration needs an
+  // email on /contact). Set to "" and every "write to us" falls back to the /contact page (CONTACT below).
+  email: "contact@webnews.in" as string,
   social: [
     { key: "facebook", label: "WebNewsX on Facebook", href: "https://www.facebook.com/profile.php?id=61590461440147" },
     // @webnews_in belongs to webnews.in — a separate domain, not WebNewsX (owner 2026-11-20). Add WebNewsX's own here.
