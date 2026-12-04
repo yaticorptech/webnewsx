@@ -39,7 +39,8 @@ android {
         release {
             if (releasePropsFile.exists()) signingConfig signingConfigs.release
             manifestPlaceholders = [webnewsLinkHost: (System.getenv("WEBNEWS_LINK_HOST") ?: "www.webnewsx.com")]
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
