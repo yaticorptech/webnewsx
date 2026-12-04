@@ -7,11 +7,12 @@ android {
         applicationId "com.webnewsx.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "1.4.1"
+        versionCode 7
+        versionName "1.4.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // WebNEWS links open the app (owner 2026-10-15: a scanned profile QR opens the profile here when installed).
-        // The site's host: the deployed domain for store builds (WEBNEWS_LINK_HOST), the Mac's Wi-Fi address in dev.
+        // The site's host: www.webnewsx.com for release (store) builds, the Mac's Wi-Fi address for debug builds.
+        // WEBNEWS_LINK_HOST overrides either. The site serves /.well-known/assetlinks.json for Play's link check.
         manifestPlaceholders = [webnewsLinkHost: (System.getenv("WEBNEWS_LINK_HOST") ?: "192.168.1.15")]
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -37,6 +38,7 @@ android {
     buildTypes {
         release {
             if (releasePropsFile.exists()) signingConfig signingConfigs.release
+            manifestPlaceholders = [webnewsLinkHost: (System.getenv("WEBNEWS_LINK_HOST") ?: "www.webnewsx.com")]
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.webnewsx.app",
+      "sha256_cert_fingerprints": [
+        "75:8B:09:BA:CF:49:07:A5:A7:1D:DE:0C:AA:A2:E5:3A:CA:0E:4E:9C:1A:E3:20:EE:97:E4:9C:52:C3:D0:9B:29"
+      ]
+    }
+  }
+]
