@@ -4,6 +4,7 @@ import type {
   AdminOrdersStatus,
   AdminReportersQuery,
   AdminStoriesQuery,
+  AdminWishesQuery,
   AdminUsersQuery,
   NewsroomRange,
 } from "./shared/contracts";
@@ -144,6 +145,8 @@ export const qk = {
   adminStories: (filters: Omit<AdminStoriesQuery, "cursor"> = {}) => ["admin", "stories", filters] as const,
   adminStory: (id: string) => ["admin", "story", id] as const,
   adminPins: ["admin", "pins"] as const,
+  /** Birthday posts & invitations on the desk (owner 2026-12-14). */
+  adminWishes: (filters: Omit<AdminWishesQuery, "cursor"> = {}) => ["admin", "wishes", filters] as const,
   adminFlags: (status: AdminFlagsStatus) => ["admin", "flags", status] as const,
   adminInbox: (status: string) => ["admin", "inbox", status] as const,
   adminReporters: (filters: Omit<AdminReportersQuery, "cursor"> = {}) => ["admin", "reporters", filters] as const,

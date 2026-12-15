@@ -3,6 +3,7 @@ export const AUDIT_GROUPS = [
   { value: "all", label: "Everything" },
   { value: "review.", label: "Review Desk" },
   { value: "story.", label: "Stories" },
+  { value: "wish.", label: "Birthday posts" },
   { value: "flags.", label: "Flags" },
   { value: "reporter.", label: "Reporters" },
   { value: "user.", label: "People" },

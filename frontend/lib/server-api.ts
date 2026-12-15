@@ -33,6 +33,8 @@ import {
   type AdminStoriesQuery,
   type AdminStoryDetailResponse,
   type AdminStoryRow,
+  type AdminWishRow,
+  type AdminWishesQuery,
   type AdminUserRow,
   type AdminUsersQuery,
   type ApiErrorBody,
@@ -455,6 +457,11 @@ export function getReviewQueue(cursor?: string | null): Promise<Page<AdminStoryR
 
 export function getAdminStories(params: AdminStoriesQuery = {}): Promise<Page<AdminStoryRow>> {
   return serverFetch<Page<AdminStoryRow>>(`/api/admin/stories${query(params)}`);
+}
+
+/** Birthday posts & invitations for the desk (owner 2026-12-14). */
+export function getAdminWishes(params: AdminWishesQuery = {}): Promise<Page<AdminWishRow>> {
+  return serverFetch<Page<AdminWishRow>>(`/api/admin/wishes${query(params)}`);
 }
 
 /** One story with its flags; null for unknown ids. */

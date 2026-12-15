@@ -2211,14 +2211,18 @@ export type AuditAction =
   /** Group accounts (owner 2026-10-23): the Desk approved / turned down an application. */
   | "group.approve"
   | "group.reject"
-  | "group.delete";
+  | "group.delete"
+  /** Birthday posts / invitations on the Editor Desk (owner 2026-12-14). */
+  | "wish.hide"
+  | "wish.unhide"
+  | "wish.delete";
 
 export type AuditEntry = {
   id: string;
   action: AuditAction;
   /** null = automatic (system) action. */
   actor: { id: string; username: string | null; name: string } | null;
-  targetType: "article" | "user" | "press_pass" | "spotlight_order" | "spotlight_package" | "setting";
+  targetType: "article" | "user" | "press_pass" | "spotlight_order" | "spotlight_package" | "setting" | "wish";
   targetId: string;
   /** Snapshot for display (story title / @username / package name). */
   targetLabel: string | null;
@@ -2469,6 +2473,27 @@ export type AdminStoriesQuery = {
   reporter?: string;
   category?: Category;
   /** ISO date/datetime (inclusive) … (exclusive), on the story's latest activity. */
+  from?: string;
+  to?: string;
+  cursor?: string | null;
+  limit?: number;
+};
+/**
+ * Birthday posts on the Editor Desk (owner 2026-12-14: "manage, delete and all, same like articles"): every wish —
+ * birthday wishes and invitations — live, waiting for its scheduled time, or hidden by the desk.
+ */
+export const ADMIN_WISH_STATUSES = ["live", "scheduled", "hidden"] as const;
+export type AdminWishStatus = (typeof ADMIN_WISH_STATUSES)[number];
+export type AdminWishStatusFilter = AdminWishStatus | "all";
+export type AdminWishRow = Wish & { status: AdminWishStatus; hiddenReason: string | null };
+export type AdminWishesQuery = {
+  status?: AdminWishStatusFilter;
+  kind?: WishKind;
+  /** Name / message search. */
+  q?: string;
+  /** Poster's @username. */
+  author?: string;
+  /** ISO date/datetime (inclusive) … (exclusive), on when it was posted. */
   from?: string;
   to?: string;
   cursor?: string | null;

@@ -35,6 +35,7 @@ import {
   unpinStory,
   unpublishStory,
 } from "../queries/admin-stories.js";
+import { adminDeleteWish, hideWish, listAdminWishes, unhideWish } from "../queries/admin-wishes.js";
 import { listContactMessages, replyContactMessage } from "../queries/contact.js";
 import { listFlagGroups, listStoryFlags, resolveFlags } from "../queries/flags.js";
 import { listContentLog } from "../queries/content-log.js";
@@ -55,8 +56,10 @@ import {
   updatePackage,
 } from "../queries/spotlight.js";
 import {
+  ADMIN_WISH_STATUSES,
   CATEGORY_VALUES,
   ROLE_VALUES,
+  WISH_KINDS,
   contactReplySchema,
   moderationReasonSchema,
   optionalReasonSchema,
@@ -95,6 +98,20 @@ const storiesQuery = z.object({
       .transform((v) => v.toLowerCase().replace(/^@/, "")),
   ),
   category: optionalQuery(z.enum(CATEGORY_VALUES)),
+  from: dateQuery,
+  to: dateQuery,
+});
+const wishesQuery = z.object({
+  status: z.preprocess(blank, z.enum(["all", ...ADMIN_WISH_STATUSES]).default("all")),
+  kind: optionalQuery(z.enum(WISH_KINDS)),
+  q: optionalQuery(z.string().trim().max(100)),
+  author: optionalQuery(
+    z
+      .string()
+      .trim()
+      .max(31)
+      .transform((v) => v.toLowerCase().replace(/^@/, "")),
+  ),
   from: dateQuery,
   to: dateQuery,
 });
@@ -183,6 +200,22 @@ export function adminRoutes() {
   app.delete("/stories/:id", async (c) => {
     const reason = c.req.query("reason")?.trim().slice(0, 500) || null;
     await adminDeleteStory(actorOf(c), c.req.param("id"), reason);
+    return c.body(null, 204);
+  });
+
+  /* Birthday posts & invitations (owner 2026-12-14) */
+  app.get("/wishes", async (c) => {
+    const filters = parseWith(wishesQuery, c.req.query());
+    return c.json(await listAdminWishes({ ...filters, cursor: c.req.query("cursor"), limit: limitOf(c.req.query("limit")) }));
+  });
+  app.post("/wishes/:id/hide", async (c) => {
+    const { reason } = await readJson(c, moderationReasonSchema);
+    return c.json({ wish: await hideWish(actorOf(c), c.req.param("id"), reason) });
+  });
+  app.post("/wishes/:id/unhide", async (c) => c.json({ wish: await unhideWish(actorOf(c), c.req.param("id")) }));
+  app.delete("/wishes/:id", async (c) => {
+    const reason = c.req.query("reason")?.trim().slice(0, 500) || null;
+    await adminDeleteWish(actorOf(c), c.req.param("id"), reason);
     return c.body(null, 204);
   });
 

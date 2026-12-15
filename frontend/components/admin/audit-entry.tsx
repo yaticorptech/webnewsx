@@ -1,6 +1,7 @@
 import {
   BadgeCheck,
   Ban,
+  Cake,
   CircleCheck,
   CircleSlash,
   Eye,
@@ -102,6 +103,9 @@ export function describeAudit(entry: AuditEntry): Described {
       note: str(meta.reasons),
     }),
     "story.unhide": () => ({ icon: Eye, tone: "live", text: <>restored {quoted}</> }),
+    "wish.hide": () => ({ icon: EyeOff, tone: "brand", text: <>hid the birthday post {quoted}</>, note: reason }),
+    "wish.unhide": () => ({ icon: Cake, tone: "live", text: <>restored the birthday post {quoted}</> }),
+    "wish.delete": () => ({ icon: Trash2, tone: "brand", text: <>deleted the birthday post {quoted}</>, note: reason }),
     "story.unpublish": () => ({ icon: FileX2, tone: "brand", text: <>unpublished {quoted}</>, note: reason }),
     "story.delete": () => ({ icon: Trash2, tone: "brand", text: <>deleted {quoted}</>, note: reason }),
     "story.pin": () => ({ icon: Pin, tone: "live", text: <>made {quoted} an Editor&apos;s Pick</> }),
@@ -294,4 +298,5 @@ const TARGET_NOUN: Record<AuditEntry["targetType"], string> = {
   spotlight_order: "Spotlight request",
   spotlight_package: "package",
   setting: "setting",
+  wish: "birthday post",
 };

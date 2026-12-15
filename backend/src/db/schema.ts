@@ -709,8 +709,15 @@ export const wish = pgTable(
     expiresAt: tsMs("expires_at").notNull(),
      /** Scheduled (owner 2026-11-06): hidden from the feed until this time (lib/scheduled-publish-worker.ts). */
     scheduledAt: tsMs("scheduled_at"),
+    /** Hidden by the Editor Desk (owner 2026-12-14): out of the feed and profiles, kept for the desk; undoable. */
+    hiddenAt: tsMs("hidden_at"),
+    hiddenReason: text("hidden_reason"),
   },
-  (t) => [index("wish_expires_idx").on(t.expiresAt), index("wish_author_idx").on(t.authorId, t.createdAt.desc())],
+  (t) => [
+    index("wish_expires_idx").on(t.expiresAt),
+    index("wish_author_idx").on(t.authorId, t.createdAt.desc()),
+    index("wish_created_idx").on(t.createdAt.desc(), t.id.desc()),
+  ],
 );
 
 /**

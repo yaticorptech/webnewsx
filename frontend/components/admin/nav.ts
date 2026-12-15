@@ -2,6 +2,7 @@ import {
   Activity,
   Eye,
   Building2,
+  Cake,
   Crown,
   FileClock,
   FlaskConical,
@@ -49,6 +50,8 @@ export const DESK_SECTIONS: readonly DeskSection[] = [
   // The badge counts stories waiting for a decision (REPORT_RULES.reviewAt+ open reports, owner 2026-09-30).
   { key: "flags", href: "/admin/flags", label: "Reported stories", short: "Reported", icon: Flag, pending: (k) => k.needsDecision, group: "Content" },
   { key: "stories", href: "/admin/stories", label: "All stories", short: "Stories", icon: Newspaper, group: "Content" },
+  // Birthday wishes and invitations members post (owner 2026-12-14): hide / delete like stories.
+  { key: "wishes", href: "/admin/wishes", label: "Birthday posts", short: "Birthdays", icon: Cake, group: "Content" },
   { key: "spotlight", href: "/admin/spotlight", label: "Spotlight ads", short: "Spotlight", icon: Sparkles, pending: (k) => k.spotlightRequests, group: "Content" },
   // The press meet platform fee + every press meet with its report (owner 2026-10-05).
   { key: "press-meets", href: "/admin/press-meets", label: "Press meets", short: "Meets", icon: Presentation, group: "Content" },

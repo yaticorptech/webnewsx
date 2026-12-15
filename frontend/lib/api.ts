@@ -55,6 +55,8 @@ import type {
   AdminStoriesQuery,
   AdminStoryDetailResponse,
   AdminStoryRow,
+  AdminWishRow,
+  AdminWishesQuery,
   AdminPersonDetail,
   AdminUserRow,
   AdminUsersQuery,
@@ -989,6 +991,15 @@ export const api = {
       request<{ story: AdminStoryRow }>(`/api/admin/stories/${enc(id)}/unpublish`, { method: "POST", body: { reason } }),
     deleteStory: (id: string, reason?: string) =>
       request<void>(`/api/admin/stories/${enc(id)}${query({ reason })}`, { method: "DELETE" }),
+
+    /** Birthday posts & invitations (owner 2026-12-14): list, hide (reason) ⇄ unhide, delete for good. */
+    wishes: (params: AdminWishesQuery = {}, signal?: AbortSignal) =>
+      request<Page<AdminWishRow>>(`/api/admin/wishes${query(params)}`, { signal }),
+    hideWish: (id: string, reason: string) =>
+      request<{ wish: AdminWishRow }>(`/api/admin/wishes/${enc(id)}/hide`, { method: "POST", body: { reason } }),
+    unhideWish: (id: string) => request<{ wish: AdminWishRow }>(`/api/admin/wishes/${enc(id)}/unhide`, { method: "POST" }),
+    deleteWish: (id: string, reason?: string) =>
+      request<void>(`/api/admin/wishes/${enc(id)}${query({ reason })}`, { method: "DELETE" }),
 
     /** Editor's Picks (max 3, ordered) — every call returns the current picks. 409 `pin_limit` / `not_published`. */
     pins: (signal?: AbortSignal) => request<{ items: AdminStoryRow[] }>("/api/admin/stories/pins", { signal }),

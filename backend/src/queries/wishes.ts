@@ -8,12 +8,12 @@ import { isUuid } from "./shared.js";
 
 const DAY = 86_400_000;
 
-type Row = typeof wish.$inferSelect & { username: string | null; name: string; image: string | null };
+export type Row = typeof wish.$inferSelect & { username: string | null; name: string; image: string | null };
 
 const LATEST_COMMENTS = 3;
 
 /** Each wish's quick-wish count and latest few, for the cards. */
-async function commentsFor(ids: string[]): Promise<Map<string, { count: number; latest: WishComment[] }>> {
+export async function commentsFor(ids: string[]): Promise<Map<string, { count: number; latest: WishComment[] }>> {
   const out = new Map<string, { count: number; latest: WishComment[] }>();
   if (ids.length === 0) return out;
   const rows = await db.execute<{ id: string; wish_id: string; body: string; created_at: Date; user_id: string; username: string | null; name: string; image: string | null; n: number; total: number }>(sql`
@@ -37,7 +37,7 @@ async function commentsFor(ids: string[]): Promise<Map<string, { count: number; 
   return out;
 }
 
-function toWish(row: Row, viewer: { id: string; role: Role } | null, comments?: { count: number; latest: WishComment[] }): Wish {
+export function toWish(row: Row, viewer: { id: string; role: Role } | null, comments?: { count: number; latest: WishComment[] }): Wish {
   return {
     id: row.id,
     kind: row.kind as WishKind,
@@ -56,7 +56,7 @@ function toWish(row: Row, viewer: { id: string; role: Role } | null, comments?: 
   };
 }
 
-const columns = {
+export const columns = {
   id: wish.id,
   authorId: wish.authorId,
   kind: wish.kind,
@@ -70,12 +70,14 @@ const columns = {
   createdAt: wish.createdAt,
   expiresAt: wish.expiresAt,
   scheduledAt: wish.scheduledAt,
+  hiddenAt: wish.hiddenAt,
+  hiddenReason: wish.hiddenReason,
   username: user.username,
   name: user.name,
   image: user.image,
 };
 
-/** The wishes in the feed (author not suspended), newest first — the feed scatters them. They never expire (owner 2026-10-31). */
+/** The wishes in the feed (author not suspended, not hidden by the Editor Desk), newest first — the feed scatters them. They never expire (owner 2026-10-31). */
 export async function activeWishes(viewer: { id: string; role: Role } | null, limit = 30, authorUsername?: string): Promise<Wish[]> {
   const rows = await db
     .select(columns)
@@ -83,7 +85,7 @@ export async function activeWishes(viewer: { id: string; role: Role } | null, li
     .innerJoin(user, eq(user.id, wish.authorId))
     // `authorUsername`: one person's wishes, for their profile's Wishes tab (owner 2026-11-02).
     // Scheduled ones stay out until their time (owner 2026-11-06).
-    .where(and(isNull(user.suspendedAt), isNull(wish.scheduledAt), authorUsername ? eq(user.username, authorUsername) : undefined))
+    .where(and(isNull(user.suspendedAt), isNull(wish.scheduledAt), isNull(wish.hiddenAt), authorUsername ? eq(user.username, authorUsername) : undefined))
     .orderBy(desc(wish.createdAt))
     .limit(limit);
   const comments = await commentsFor(rows.map((row) => row.id));
@@ -151,8 +153,8 @@ export async function deleteWish(viewer: { id: string; role: Role }, id: string)
 /** Sends one of the quick wishes (WISH_QUICK_COMMENTS) on a wish — one per person, the latest tap kept. */
 export async function addWishComment(viewer: { id: string; role: Role }, wishId: string, body: string): Promise<{ commentCount: number; comments: WishComment[] } | null> {
   if (!isUuid(wishId)) return null;
-  const [target] = await db.select({ kind: wish.kind }).from(wish).where(eq(wish.id, wishId)).limit(1);
-  if (!target) return null;
+  const [target] = await db.select({ kind: wish.kind, hiddenAt: wish.hiddenAt }).from(wish).where(eq(wish.id, wishId)).limit(1);
+  if (!target || target.hiddenAt) return null;
   if (!(WISH_QUICK_COMMENTS[target.kind as WishKind] as readonly string[]).includes(body)) throw validationError({ body: "Pick one of the wishes" });
   // One per person (owner 2026-10-31): a new tap replaces their earlier wish.
   await db
