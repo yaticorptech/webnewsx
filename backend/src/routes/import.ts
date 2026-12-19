@@ -26,7 +26,7 @@ import type { PosterTemplate } from "../shared/contracts.js";
 import type { AppEnv } from "../types.js";
 
 /** Only openly licensed sources' images (PIB: Government of India, free to reuse with credit). */
-const IMAGE_HOSTS = new Set(["static.pib.gov.in", "upload.wikimedia.org"]);
+const IMAGE_HOSTS = new Set(["static.pib.gov.in", "upload.wikimedia.org", "thumb.wikimedia.org"]); // Commons serves resized photos from thumb.…
 /** A Commons file may be used as a cover only under one of these (no credit line is printed, owner 2026-11-05). */
 const FREE_LICENCE = /^(CC0|Public domain|PD\b|PD-)/i;
 const COMMONS_HEADERS = { "User-Agent": "WebNewsX-editorial/1.0 (https://www.webnewsx.com)" };
