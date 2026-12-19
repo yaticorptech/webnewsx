@@ -16,13 +16,15 @@ const UNTIL_HOUR_IST = 10;
 /** FCM takes at most 500 tokens in one multicast call. */
 const CHUNK = 500;
 
-type Wording = "kn" | "en" | "both";
+export type Wording = "kn" | "en" | "both";
 
 /**
  * The same tag every day: an unread push from yesterday is replaced on the phone, not stacked. Tapping opens the home
  * feed (the day's latest stories).
  */
-const base = { url: "/", tag: "morning-news", style: "text" } as const;
+/** Shared with the "new stories" push (queries/news-push.ts), so whichever is newer replaces the other on the phone. */
+export const NEWS_PUSH_TAG = "morning-news";
+const base = { url: "/", tag: NEWS_PUSH_TAG, style: "text" } as const;
 
 /** Exported for tests. Kannada readers get Kannada, English readers English, everyone else both. */
 export const MORNING_PUSH: Record<Wording, PushMessage> = {
@@ -56,6 +58,42 @@ export function morningWording(languages: readonly string[]): Wording {
 }
 
 /**
+ * One push to every phone with the app, worded by the reader's languages — logged in or not (a phone without an
+ * account gets `both`). People who turned push off in Settings, and suspended accounts, are left out; tokens the phone
+ * maker reports dead are forgotten. Returns how many phones it went to.
+ */
+export async function pushToAllPhones(messages: Record<Wording, PushMessage>, label: string): Promise<{ sent: number; counts: Record<Wording, number> }> {
+  const devices = [
+    ...(await db.execute<{ token: string; languages: string[] }>(sql`
+      select d.token, coalesce(u.preferred_languages, '{}') as languages
+      from push_device d
+      left join "user" u on u.id = d.user_id
+      where d.user_id is null or (u.push_notifications and u.suspended_at is null)
+    `)),
+  ];
+  const tokens: Record<Wording, string[]> = { kn: [], en: [], both: [] };
+  for (const device of devices) tokens[morningWording(device.languages ?? [])].push(device.token);
+
+  const dead: string[] = [];
+  for (const wording of ["kn", "en", "both"] as const) {
+    for (let i = 0; i < tokens[wording].length; i += CHUNK) {
+      try {
+        dead.push(...(await sendPush(tokens[wording].slice(i, i + CHUNK), messages[wording])));
+      } catch (error) {
+        console.warn(`[${label}] send failed:`, error instanceof Error ? error.message : error);
+      }
+    }
+  }
+  if (dead.length > 0) {
+    await db.execute(sql`delete from push_device where token in (${sql.join(
+      dead.map((token) => sql`${token}`),
+      sql`, `,
+    )})`);
+  }
+  return { sent: devices.length - dead.length, counts: { kn: tokens.kn.length, en: tokens.en.length, both: tokens.both.length } };
+}
+
+/**
  * The morning push (owner 2026-12-19: "send daily morning push notification to mobile phones that read todays latest
  * news and get updated like that in kannada and english"). Once a day at a time that changes daily between 07:00 and 08:30 IST, every phone with the WebNewsX
  * app gets a "read today's latest news" push, in Kannada, English or both by the reader's languages — logged in or
@@ -79,33 +117,7 @@ export async function sendMorningPush(): Promise<void> {
   ];
   if (!claim) return;
 
-  const devices = [
-    ...(await db.execute<{ token: string; languages: string[] }>(sql`
-      select d.token, coalesce(u.preferred_languages, '{}') as languages
-      from push_device d
-      left join "user" u on u.id = d.user_id
-      where d.user_id is null or (u.push_notifications and u.suspended_at is null)
-    `)),
-  ];
-  const tokens: Record<Wording, string[]> = { kn: [], en: [], both: [] };
-  for (const device of devices) tokens[morningWording(device.languages ?? [])].push(device.token);
-
-  const dead: string[] = [];
-  for (const wording of ["kn", "en", "both"] as const) {
-    for (let i = 0; i < tokens[wording].length; i += CHUNK) {
-      try {
-        dead.push(...(await sendPush(tokens[wording].slice(i, i + CHUNK), MORNING_PUSH[wording])));
-      } catch (error) {
-        console.warn("[morning-push] send failed:", error instanceof Error ? error.message : error);
-      }
-    }
-  }
-  if (dead.length > 0) {
-    await db.execute(sql`delete from push_device where token in (${sql.join(
-      dead.map((token) => sql`${token}`),
-      sql`, `,
-    )})`);
-  }
-  await db.execute(sql`update morning_push set devices = ${devices.length - dead.length} where day = ${claim.day}::date`);
-  console.log(`[morning-push] ${claim.day}: sent to ${devices.length - dead.length} phone${devices.length - dead.length === 1 ? "" : "s"} (kn ${tokens.kn.length}, en ${tokens.en.length}, both ${tokens.both.length})`);
+  const { sent, counts } = await pushToAllPhones(MORNING_PUSH, "morning-push");
+  await db.execute(sql`update morning_push set devices = ${sent} where day = ${claim.day}::date`);
+  console.log(`[morning-push] ${claim.day}: sent to ${sent} phone${sent === 1 ? "" : "s"} (kn ${counts.kn}, en ${counts.en}, both ${counts.both})`);
 }

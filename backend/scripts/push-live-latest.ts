@@ -6,6 +6,9 @@
  * Wikimedia Commons) found with each story's `photo` searches; never the same photo twice. Never a made text cover
  * (owner 2026-12-14: "dont add like this" — real photos only): a story with no photo found is skipped, so give it
  * better searches (or an exact "File:…") and run again. Idempotent by title. The first story is the newest. Dry run by default; `--apply` writes.
+ * `--until=19:00` (owner 2026-12-16: "schedule till evening"): instead of going live now, the stories become scheduled
+ * drafts spread evenly from a few minutes from now until that time (IST), in file order; the scheduled-publish worker
+ * puts each one live on time (followers' push, social posts) exactly like a story scheduled from the composer.
  *
  *   railway run -s Postgres -- sh -c 'LIVE_DB="$DATABASE_PUBLIC_URL" railway run -s api -- sh -c \
  *     "DATABASE_URL=\$LIVE_DB node --import tsx scripts/push-live-latest.ts scripts/batches/2026-12-14.json --apply"'
@@ -19,12 +22,15 @@ import { processImage } from "../src/lib/images.js";
 import { sanitizeArticleHtml } from "../src/lib/sanitize.js";
 import { isLinkCollision, makeShortCode, makeSlug } from "../src/lib/slug.js";
 import { newImageKey, storage } from "../src/lib/storage.js";
+import { sendNewStoriesPush } from "../src/queries/news-push.js";
+import { notifyFollowers } from "../src/queries/notifications.js";
 import { ALL_KARNATAKA, CATEGORY_VALUES, KARNATAKA_DISTRICTS, SUBCATEGORIES } from "../src/shared/contracts.js";
 import type { Category, PosterTemplate } from "../src/shared/contracts.js";
 
 const APPLY = process.argv.includes("--apply");
 const FILE = process.argv.find((a) => a.endsWith(".json"));
 const GAP_MINUTES = 12;
+const UNTIL = process.argv.find((a) => a.startsWith("--until="))?.slice("--until=".length);
 const HEADERS = { "User-Agent": "WebNewsX-editorial/1.0 (https://www.webnewsx.com)" };
 const FREE = /^(CC0|Public domain|PD\b|PD-)/i;
 const TEMPLATES: PosterTemplate[] = ["classic", "full-bleed", "red-band", "split", "slant", "magazine", "breaking"];
@@ -113,6 +119,22 @@ async function findPhoto(searches: string[], used: Set<string>): Promise<{ pick:
   return null;
 }
 
+/** `--until=HH:MM` (IST, today): one release time per story, evenly spaced from 5 minutes from now to that time. */
+function releaseTimes(count: number): Date[] | null {
+  if (!UNTIL) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(UNTIL);
+  if (!match) throw new Error(`--until wants HH:MM (IST), got "${UNTIL}"`);
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // the IST calendar date
+  const [, hours = "", minutes = ""] = match;
+  const end = new Date(`${today}T${hours.padStart(2, "0")}:${minutes}:00+05:30`).getTime();
+  const start = Date.now() + 5 * 60_000;
+  if (end <= start) throw new Error(`--until=${UNTIL} IST has already passed (or is under 5 minutes away)`);
+  const step = count > 1 ? (end - start) / (count - 1) : 0;
+  return Array.from({ length: count }, (_, i) => new Date(start + i * step));
+}
+
+const ist = (d: Date) => d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
+
 async function main() {
   if (!FILE) throw new Error("Pass the batch file, e.g. scripts/batches/2026-12-14.json");
   const stories = JSON.parse(readFileSync(FILE, "utf8")) as Story[];
@@ -124,6 +146,7 @@ async function main() {
   const missing = usernames.filter((u) => !idOf.has(u));
   if (missing.length) throw new Error(`Accounts not found: ${missing.join(", ")}`);
 
+  const releases = releaseTimes(stories.length);
   const used = new Set<string>();
   let created = 0;
   for (const [index, story] of stories.entries()) {
@@ -134,24 +157,36 @@ async function main() {
     }
     const found = await findPhoto(story.photo, used);
     const where = story.category === "karnataka" ? story.district : story.subcategory;
-    console.log(`${index + 1}. [@${story.by} · ${story.language} · ${story.category}/${where}] ${story.title}\n   image: ${found ? found.pick.label : "NONE — skipped, needs a real photo"}`);
+    const release = releases?.[index] ?? null;
+    const when = release ? ` · goes live ${ist(release)} IST` : "";
+    console.log(`${index + 1}. [@${story.by} · ${story.language} · ${story.category}/${where}]${when} ${story.title}\n   image: ${found ? found.pick.label : "NONE — skipped, needs a real photo"}`);
     if (!APPLY || !found) continue;
     const source = found.buffer;
 
     const authorId = idOf.get(story.by);
     if (!authorId) continue;
-    const cover = await processImage(source, "cover");
-    const articleImage = await processImage(source, "article");
+    let cover: Awaited<ReturnType<typeof processImage>>;
+    let articleImage: Awaited<ReturnType<typeof processImage>>;
+    try {
+      cover = await processImage(source, "cover");
+      articleImage = await processImage(source, "article");
+    } catch (error) {
+      console.log(`   skipped — the photo can't be used: ${error instanceof Error ? error.message : error}`);
+      continue;
+    }
     const coverKey = newImageKey("cover", authorId);
     const coverUrl = await storage.put(coverKey, cover.buffer, cover.contentType);
     const articleImageKey = newImageKey("cover", authorId);
     const articleImageUrl = await storage.put(articleImageKey, articleImage.buffer, articleImage.contentType);
     const bodyHtml = sanitizeArticleHtml(story.paragraphs.map((p) => `<p>${escape(p)}</p>`).join(""));
     const bodyText = htmlToText(bodyHtml);
-    const publishedAt = new Date(Date.now() - (index * GAP_MINUTES + 2) * 60_000);
+    const scheduledAt = release;
+    const publishedAt = scheduledAt ? null : new Date(Date.now() - (index * GAP_MINUTES + 2) * 60_000);
+    const stamp = publishedAt ?? new Date();
     const values = {
       authorId,
-      status: "published" as const,
+      status: scheduledAt ? ("draft" as const) : ("published" as const),
+      scheduledAt,
       title: story.title,
       blurb: story.blurb,
       bodyHtml,
@@ -173,13 +208,19 @@ async function main() {
       subcategory: story.category === "karnataka" ? null : (story.subcategory ?? null),
       language: story.language,
       template: TEMPLATES[index % TEMPLATES.length],
-      createdAt: publishedAt,
-      updatedAt: publishedAt,
+      createdAt: stamp,
+      updatedAt: stamp,
       publishedAt,
     };
     for (let attempt = 0; ; attempt++) {
       try {
-        await db.insert(article).values({ ...values, slug: makeSlug(story.title), shortCode: makeShortCode() });
+        // A scheduled draft gets its slug and short code from the worker when it goes live.
+        const [row] = await db
+          .insert(article)
+          .values(scheduledAt ? values : { ...values, slug: makeSlug(story.title), shortCode: makeShortCode() })
+          .returning({ id: article.id });
+        // Live now: the author's followers hear about it (bell + phone), like a story posted from the composer.
+        if (row && !scheduledAt) await notifyFollowers(db, row.id);
         created++;
         break;
       } catch (error) {
@@ -188,7 +229,12 @@ async function main() {
       }
     }
   }
-  console.log(APPLY ? `${created} stories published` : "dry run — nothing written (add --apply)");
+  console.log(APPLY ? `${created} stories ${releases ? `scheduled until ${UNTIL} IST` : "published"}` : "dry run — nothing written (add --apply)");
+  // The batch is live: one "new stories" push to every phone with the app (owner 2026-12-19). `--quiet` skips it.
+  if (APPLY && created > 0 && !releases && !process.argv.includes("--quiet")) {
+    const push = await sendNewStoriesPush();
+    console.log(push.status === "sent" ? `new-stories push sent to ${push.phones} phone${push.phones === 1 ? "" : "s"}` : `new-stories push skipped: ${push.reason}`);
+  }
 }
 
 try {

@@ -13,6 +13,7 @@ import { sanitizeArticleHtml } from "../lib/sanitize.js";
 import { makeShortCode, makeSlug } from "../lib/slug.js";
 import { newImageKey, storage } from "../lib/storage.js";
 import { readJson } from "../lib/validate.js";
+import { sendNewStoriesPush } from "../queries/news-push.js";
 import { notifyFollowers } from "../queries/notifications.js";
 import {
   BLURB,
@@ -374,6 +375,13 @@ export function importRoutes() {
         c.req.header("user-agent")?.slice(0, 500) ?? "scheduled-import",
     });
     return c.json(result, result.status === "published" ? 201 : 200);
+  });
+
+  // POST /api/import/announce — once a batch is live: the "new stories" push to every phone (queries/news-push.ts).
+  app.post("/announce", async (c) => {
+    if (!authorized(c.req.header("authorization")))
+      throw new ApiError(401, "unauthorized", "Not allowed");
+    return c.json(await sendNewStoriesPush());
   });
 
   /*
