@@ -19,21 +19,34 @@ import {
   CATEGORY_VALUES,
   LIMITS,
   PRESS_LANGUAGE_VALUES,
+  SUBCATEGORIES,
   districtError,
 } from "../shared/contracts.js";
+import type { PosterTemplate } from "../shared/contracts.js";
 import type { AppEnv } from "../types.js";
 
 /** Only openly licensed sources' images (PIB: Government of India, free to reuse with credit). */
 const IMAGE_HOSTS = new Set(["static.pib.gov.in", "upload.wikimedia.org"]);
+/** A Commons file may be used as a cover only under one of these (no credit line is printed, owner 2026-11-05). */
+const FREE_LICENCE = /^(CC0|Public domain|PD\b|PD-)/i;
+const COMMONS_HEADERS = { "User-Agent": "WebNewsX-editorial/1.0 (https://www.webnewsx.com)" };
+/** The feed looks livelier when the daily stories don't all wear one poster design. */
+const TEMPLATES: PosterTemplate[] = ["classic", "full-bleed", "red-band", "split", "slant", "magazine", "breaking"];
 
 const storySchema = z.object({
   title: z.string().trim().min(10).max(LIMITS.titleMax),
   blurb: z.string().trim().min(BLURB.min).max(BLURB.hardMax),
   paragraphs: z.array(z.string().trim().min(1).max(3000)).min(2).max(12),
-  imageUrl: z.string().url().max(800),
-  /** Shown at the end of the story: "Source: … · Photo: …". */
-  sourceName: z.string().trim().min(2).max(120),
-  photoCredit: z.string().trim().min(2).max(120),
+  /** The cover: a direct image address on an allowed host, or `commonsFile` below (one of the two). */
+  imageUrl: z.string().url().max(800).optional(),
+  /**
+   * The cover as an exact Wikimedia Commons file ("File:….jpg") — the daily news agent's way (owner 2026-12-19): the
+   * server looks the file up itself and refuses it unless it is CC0 / public domain, landscape and 1200+ px wide.
+   */
+  commonsFile: z.string().trim().regex(/^File:.{3,240}$/, "Use the exact Commons name, starting with File:").optional(),
+  /** Both given = "Source: … · Photo: …" at the end of the story. Left out (owner 2026-11-05) = no credit line. */
+  sourceName: z.string().trim().min(2).max(120).optional(),
+  photoCredit: z.string().trim().min(2).max(120).optional(),
   category: z.enum(CATEGORY_VALUES),
   subcategory: z.string().trim().max(40).nullable().optional(),
   district: z.string().trim().max(60).nullable().optional(),
@@ -42,6 +55,8 @@ const storySchema = z.object({
   authorUsername: z.string().trim().max(40).nullable().optional(),
   /** Publish later (ISO time): the server queues it and publishes it then (owner 2026-11-02). */
   publishAt: z.string().datetime({ offset: true }).nullable().optional(),
+  /** Check everything (account, place, photo) and publish nothing. */
+  dryRun: z.boolean().optional(),
 });
 
 const esc = (t: string) =>
@@ -91,7 +106,33 @@ async function checkAuthor(input: ImportStory) {
       "Choose a Karnataka district (or All Karnataka)",
     );
   }
+  if (input.category !== "karnataka" && input.subcategory && !SUBCATEGORIES[input.category].includes(input.subcategory)) {
+    throw new ApiError(400, "invalid_subcategory", `Sub category must be one of: ${SUBCATEGORIES[input.category].join(", ")}`);
+  }
+  if (!input.imageUrl && !input.commonsFile) throw new ApiError(400, "image_required", "Send imageUrl or commonsFile");
   return author;
+}
+
+type CommonsPage = { imageinfo?: { thumburl?: string; width: number; height: number; extmetadata?: Record<string, { value?: string }> }[] };
+
+/** The 1600 px rendition of a Commons file, after checking its licence and shape. Commons answers "too busy" at times: three tries. */
+async function commonsImage(file: string): Promise<URL> {
+  const params = new URLSearchParams({ action: "query", titles: file, prop: "imageinfo", iiprop: "url|extmetadata|size", iiurlwidth: "1600", format: "json", formatversion: "2" });
+  let info: NonNullable<CommonsPage["imageinfo"]>[number] | undefined;
+  for (let attempt = 0; attempt < 3 && !info; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 3000));
+    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, { headers: COMMONS_HEADERS, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (!res?.ok) continue;
+    const data = (await res.json().catch(() => null)) as { error?: unknown; query?: { pages?: CommonsPage[] } } | null;
+    if (!data || data.error) continue;
+    info = data.query?.pages?.[0]?.imageinfo?.[0];
+    if (!info) break; // answered, and there is no such file
+  }
+  if (!info?.thumburl) throw new ApiError(400, "image_unavailable", "That Commons file wasn't found");
+  const licence = (info.extmetadata?.LicenseShortName?.value ?? "").replace(/<[^>]+>/g, "").trim();
+  if (!FREE_LICENCE.test(licence)) throw new ApiError(400, "image_not_free", `That photo's licence (${licence || "unknown"}) isn't CC0 or public domain`);
+  if (info.width < 1200 || info.width < info.height) throw new ApiError(400, "image_unsuitable", "The photo must be landscape and at least 1200 px wide");
+  return new URL(info.thumburl);
 }
 
 /** Publishes one imported story now (the route, and the queue worker for stories sent with `publishAt`). */
@@ -101,6 +142,7 @@ export async function publishImport(
 ): Promise<
   | { status: "published"; id: string; slug?: string; url: string }
   | { status: "skipped"; reason: string; slug: string }
+  | { status: "checked"; image: string }
 > {
   const author = await checkAuthor(input);
   const [dup] = await db
@@ -115,7 +157,7 @@ export async function publishImport(
       slug: dup.slug ?? "",
     };
 
-  const url = new URL(input.imageUrl);
+  const url = input.commonsFile ? await commonsImage(input.commonsFile) : new URL(input.imageUrl ?? "");
   if (url.protocol !== "https:" || !IMAGE_HOSTS.has(url.hostname))
     throw new ApiError(
       400,
@@ -123,19 +165,22 @@ export async function publishImport(
       "Images must come from an openly licensed source",
     );
   const res = await fetch(url, {
-    signal: AbortSignal.timeout(20_000),
-    headers: { "User-Agent": "Mozilla/5.0 (WebNewsX import)" },
+    signal: AbortSignal.timeout(30_000),
+    headers: input.commonsFile ? COMMONS_HEADERS : { "User-Agent": "Mozilla/5.0 (WebNewsX import)" },
   }).catch(() => null);
   if (!res?.ok)
     throw new ApiError(400, "image_unavailable", "Couldn't download the image");
-  const image = await processImage(
-    Buffer.from(await res.arrayBuffer()),
-    "article",
-  );
+  const source = Buffer.from(await res.arrayBuffer());
+  // The card's cover (at most 4:1, so a panorama is refused here) and the picture inside the story.
+  const cover = await processImage(source, "cover");
+  const image = await processImage(source, "article");
+  if (input.dryRun) return { status: "checked", image: url.href };
+  const coverKey = newImageKey("cover", author.id);
+  const coverUrl = await storage.put(coverKey, cover.buffer, cover.contentType);
   const key = newImageKey("cover", author.id);
   const imageUrl = await storage.put(key, image.buffer, image.contentType);
 
-  const credit = `<p><em>Source: ${esc(input.sourceName)}. Photo: ${esc(input.photoCredit)}.</em></p>`;
+  const credit = input.sourceName && input.photoCredit ? `<p><em>Source: ${esc(input.sourceName)}. Photo: ${esc(input.photoCredit)}.</em></p>` : "";
   const bodyHtml = sanitizeArticleHtml(
     input.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("") + credit,
   );
@@ -152,11 +197,11 @@ export async function publishImport(
       bodyText,
       blurb: input.blurb,
       excerpt: makeExcerpt(input.blurb),
-      coverUrl: imageUrl,
-      coverKey: key,
-      coverWidth: image.width,
-      coverHeight: image.height,
-      coverBlur: image.blurDataUrl,
+      coverUrl,
+      coverKey,
+      coverWidth: cover.width,
+      coverHeight: cover.height,
+      coverBlur: cover.blurDataUrl,
       articleImageUrl: imageUrl,
       articleImageKey: key,
       articleImageWidth: image.width,
@@ -168,7 +213,7 @@ export async function publishImport(
       district:
         input.category === "karnataka" ? (input.district ?? null) : null,
       language: input.language,
-      template: "classic",
+      template: TEMPLATES[Math.floor(Math.random() * TEMPLATES.length)],
       slug: makeSlug(input.title),
       shortCode: makeShortCode(),
       readingMinutes: readingMinutes(bodyText),
@@ -274,6 +319,8 @@ export function startImportQueue(): () => void {
  * account (IMPORT_AUTHOR_USERNAME, @webnews.in), or a verified reporter named in `authorUsername`. Bearer IMPORT_TOKEN only; the image must be from an openly licensed
  * source and is copied into our storage; a headline already published by that account is skipped (repeat runs are
  * safe). Followers are notified like any new story, and it's written to Reporter activity.
+ * The daily news agent (owner 2026-12-19, scripts/daily-news-agent.md) sends `commonsFile` and no credit fields, and
+ * checks each story first with `dryRun`.
  */
 export function importRoutes() {
   const app = new Hono<AppEnv>();
@@ -283,7 +330,7 @@ export function importRoutes() {
       throw new ApiError(401, "unauthorized", "Not allowed");
     const input = await readJson(c, storySchema);
     // Later: queue it on the server (checked now, published by the worker when due).
-    if (input.publishAt && Date.parse(input.publishAt) > Date.now() + 30_000) {
+    if (!input.dryRun && input.publishAt && Date.parse(input.publishAt) > Date.now() + 30_000) {
       await checkAuthor(input);
       const queue = await readQueue();
       const id = randomUUID();
