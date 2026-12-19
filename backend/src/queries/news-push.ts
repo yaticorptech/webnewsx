@@ -27,6 +27,9 @@ export function newStoriesWording(kn: Lead | null, en: Lead | null, count: numbe
     tag: NEWS_PUSH_TAG,
     style: image ? "picture" : "text",
     imageUrl: image,
+    // The same photo as the small picture on the right: Android shows the large one only once the notification is
+    // pulled open, so without this a collapsed "new stories" push had no photo at all (owner 2026-12-19).
+    avatarUrl: image,
     action: { label, url: "/" },
   });
   const knBody = (lead: Lead) => withMore(lead.title, more, (n) => `ಮತ್ತು ಇನ್ನೂ ${n} ಹೊಸ ಸುದ್ದಿ${n === 1 ? "" : "ಗಳು"}`);
