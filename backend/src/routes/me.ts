@@ -115,10 +115,11 @@ export function meRoutes({ limiter }: RouteDeps) {
     return c.json({ pushNotifications: await setPushNotifications(mustViewer(c).id, enabled) });
   });
 
-  // POST /api/me/push-devices { token, platform } — the app on this phone gets this account's pushes.
-  app.post("/push-devices", requireOnboarded, async (c) => {
+  // POST /api/me/push-devices { token, platform } — the app on this phone gets this account's pushes. No login
+  // needed (owner 2026-12-19): a phone with the app but no account still gets the morning push.
+  app.post("/push-devices", rateLimit(limiter, "push-device", { limit: 30, windowMs: 60 * 60_000 }, "viewer"), async (c) => {
     const { token, platform } = await readJson(c, pushDeviceSchema);
-    await registerPushDevice(mustViewer(c).id, token, platform);
+    await registerPushDevice(c.get("viewer")?.id ?? null, token, platform);
     return c.body(null, 204);
   });
 

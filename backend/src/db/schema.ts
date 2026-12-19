@@ -1098,20 +1098,30 @@ export const contactMessage = pgTable(
 /**
  * A phone that gets push notifications (owner 2026-10-02): the WebNewsX app's FCM token, registered after login. A
  * token belongs to one account at a time (logging in as someone else moves it); tokens FCM rejects are deleted.
+ * No account (owner 2026-12-19) = the app is installed but nobody is logged in on that phone: it gets the morning
+ * push only (queries/morning-push.ts).
  */
 export const pushDevice = pgTable(
   "push_device",
   {
     token: text("token").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     platform: text("platform", { enum: ["android", "ios"] }).notNull(),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [index("push_device_user_idx").on(t.userId)],
 );
+
+/**
+ * The morning push (owner 2026-12-19): one row per IST day the "read today's latest news" push went out, so it is
+ * sent once a day (queries/morning-push.ts). `devices` = how many phones it reached.
+ */
+export const morningPush = pgTable("morning_push", {
+  day: date("day", { mode: "string" }).primaryKey(),
+  sentAt: ts("sent_at").notNull().defaultNow(),
+  devices: integer("devices").notNull().default(0),
+});
 
 /* ─────────────── Connected social accounts: auto-post (owner 2026-09-30) ─────────────── */
 

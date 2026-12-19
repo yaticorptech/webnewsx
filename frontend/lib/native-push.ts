@@ -7,8 +7,9 @@ import { nativePush, type PushPermission, type PushNotificationsPlugin } from ".
 /*
  * Phone push notifications in the WebNewsX app (owner 2026-10-02): everything the bell shows — new followers, stories,
  * likes, comments, messages, press meets (sent by the backend, queries/push.ts). When the app opens it asks for the phone's
- * notification permission (the system popup), gets this phone's token and registers it for whoever is logged in;
- * tapping a notification opens its page. Settings → Notifications turns them off for the account. No-op on the
+ * notification permission (the system popup), gets this phone's token and registers it for whoever is logged in —
+ * or with no account when nobody is (owner 2026-12-19: the morning "read today's news" push reaches every phone with
+ * the app); tapping a notification opens its page. Settings → Notifications turns them off for the account. No-op on the
  * website and in app builds without push.
  */
 
@@ -18,13 +19,14 @@ const CHANNEL_ID = "webnews_alerts";
 let started = false;
 let push: { plugin: PushNotificationsPlugin; platform: "android" | "ios" } | null = null;
 let token: string | null = null;
-/** Who's logged in on the phone now, and who this phone's token is registered for. */
+/** Who's logged in on the phone now, and who this phone's token is registered for (GUEST = nobody logged in). */
+const GUEST = "guest";
 let viewerId: string | null = null;
 let registeredFor: string | null = null;
 
 function syncDevice(): void {
-  if (!push || !token || !viewerId || registeredFor === viewerId) return;
-  const forUser = viewerId;
+  const forUser = viewerId ?? GUEST;
+  if (!push || !token || registeredFor === forUser) return;
   registeredFor = forUser;
   api.pushDevices.register(token, push.platform).catch(() => {
     if (registeredFor === forUser) registeredFor = null; // tried again on the next app open / login
@@ -52,7 +54,7 @@ export async function askPushPermission(): Promise<PushPermission | null> {
 
 /** Logging out on this phone: it stops getting that account's pushes (best effort, never blocks the logout). */
 export async function forgetPushDevice(): Promise<void> {
-  if (!push || !token || !registeredFor) return;
+  if (!push || !token || !registeredFor || registeredFor === GUEST) return;
   const [current, platform] = [token, push.platform];
   registeredFor = null;
   await Promise.race([api.pushDevices.remove(current, platform).catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2500))]);

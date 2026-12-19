@@ -12,17 +12,23 @@ import { meetWhen } from "./press-meets.js";
  * Settings. Grouped rows (likes, comments, messages) are pushed again when they grow, the newer push replacing the older.
  */
 
-/** The app on this phone, for this account (moves the token over when someone else logs in on the phone). */
-export async function registerPushDevice(userId: string, token: string, platform: "android" | "ios"): Promise<void> {
+/**
+ * The app on this phone, for this account (moves the token over when someone else logs in on the phone). With nobody
+ * logged in (owner 2026-12-19: "if not logged in also send after download app") the phone is still kept, with no
+ * account: it gets the morning push (queries/morning-push.ts). A call without a login never takes a phone away from
+ * the account it is registered for.
+ */
+export async function registerPushDevice(userId: string | null, token: string, platform: "android" | "ios"): Promise<void> {
   await db.execute(sql`
     insert into push_device (token, user_id, platform) values (${token}, ${userId}, ${platform})
-    on conflict (token) do update set user_id = excluded.user_id, platform = excluded.platform, updated_at = now()
+    on conflict (token) do update
+      set user_id = coalesce(excluded.user_id, push_device.user_id), platform = excluded.platform, updated_at = now()
   `);
 }
 
-/** Logging out on that phone: it stops getting this account's pushes. */
+/** Logging out on that phone: it stops getting this account's pushes (the phone stays, for the morning push). */
 export async function removePushDevice(userId: string, token: string): Promise<void> {
-  await db.execute(sql`delete from push_device where token = ${token} and user_id = ${userId}`);
+  await db.execute(sql`update push_device set user_id = null, updated_at = now() where token = ${token} and user_id = ${userId}`);
 }
 
 /** Settings → Notifications. */

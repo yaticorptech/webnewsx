@@ -454,7 +454,7 @@ export const api = {
   /** PUT /api/me/push-notifications — Settings → Notifications: pushes to this account's phones on / off. */
   setPushNotifications: (enabled: boolean) =>
     request<{ pushNotifications: boolean }>("/api/me/push-notifications", { method: "PUT", body: { enabled } }),
-  /** The WebNewsX app's push token for this phone (lib/native-push.ts): register after login, remove on logout. */
+  /** The WebNewsX app's push token for this phone (lib/native-push.ts): register on open (login or not), remove on logout. */
   pushDevices: {
     register: (token: string, platform: "android" | "ios") =>
       request<void>("/api/me/push-devices", { method: "POST", body: { token, platform } }),
