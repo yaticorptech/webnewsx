@@ -113,25 +113,42 @@ async function checkAuthor(input: ImportStory) {
   return author;
 }
 
-type CommonsPage = { imageinfo?: { thumburl?: string; width: number; height: number; extmetadata?: Record<string, { value?: string }> }[] };
+type CommonsInfo = { thumburl?: string; width: number; height: number; extmetadata?: Record<string, { value?: string }> };
+type CommonsPage = { title: string; index?: number; imageinfo?: CommonsInfo[] };
 
-/** The 1600 px rendition of a Commons file, after checking its licence and shape. Commons answers "too busy" at times: three tries. */
-async function commonsImage(file: string): Promise<URL> {
-  const params = new URLSearchParams({ action: "query", titles: file, prop: "imageinfo", iiprop: "url|extmetadata|size", iiurlwidth: "1600", format: "json", formatversion: "2" });
-  let info: NonNullable<CommonsPage["imageinfo"]>[number] | undefined;
-  for (let attempt = 0; attempt < 3 && !info; attempt++) {
+const stripTags = (html: string | undefined) => (html ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+const commonsBusy = () => new ApiError(503, "commons_busy", "Wikimedia Commons didn't answer. Try again in a minute");
+
+/** One Commons API query. Commons answers "too busy" at times: a few tries, then null (never an empty list). */
+async function commonsQuery(params: Record<string, string>, tries: number): Promise<CommonsPage[] | null> {
+  const query = new URLSearchParams({ action: "query", format: "json", formatversion: "2", ...params });
+  for (let attempt = 0; attempt < tries; attempt++) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 3000));
-    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, { headers: COMMONS_HEADERS, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${query}`, { headers: COMMONS_HEADERS, signal: AbortSignal.timeout(20_000) }).catch(() => null);
     if (!res?.ok) continue;
     const data = (await res.json().catch(() => null)) as { error?: unknown; query?: { pages?: CommonsPage[] } } | null;
     if (!data || data.error) continue;
-    info = data.query?.pages?.[0]?.imageinfo?.[0];
-    if (!info) break; // answered, and there is no such file
+    return data.query?.pages ?? [];
   }
+  return null;
+}
+
+/** Usable as a cover with no credit line: CC0 / public domain, landscape (under 4:1), 1200+ px wide. */
+function coverProblem(info: CommonsInfo): string | null {
+  const licence = stripTags(info.extmetadata?.LicenseShortName?.value);
+  if (!FREE_LICENCE.test(licence)) return `That photo's licence (${licence || "unknown"}) isn't CC0 or public domain`;
+  if (info.width < 1200 || info.width < info.height || info.width >= info.height * 4) return "The photo must be landscape (under 4:1) and at least 1200 px wide";
+  return null;
+}
+
+/** The large rendition of a Commons file, after checking its licence and shape. */
+async function commonsImage(file: string): Promise<URL> {
+  const pages = await commonsQuery({ titles: file, prop: "imageinfo", iiprop: "url|extmetadata|size", iiurlwidth: "1600" }, 3);
+  if (!pages) throw commonsBusy();
+  const info = pages[0]?.imageinfo?.[0];
   if (!info?.thumburl) throw new ApiError(400, "image_unavailable", "That Commons file wasn't found");
-  const licence = (info.extmetadata?.LicenseShortName?.value ?? "").replace(/<[^>]+>/g, "").trim();
-  if (!FREE_LICENCE.test(licence)) throw new ApiError(400, "image_not_free", `That photo's licence (${licence || "unknown"}) isn't CC0 or public domain`);
-  if (info.width < 1200 || info.width < info.height) throw new ApiError(400, "image_unsuitable", "The photo must be landscape and at least 1200 px wide");
+  const problem = coverProblem(info);
+  if (problem) throw new ApiError(400, FREE_LICENCE.test(stripTags(info.extmetadata?.LicenseShortName?.value)) ? "image_unsuitable" : "image_not_free", problem);
   return new URL(info.thumburl);
 }
 
@@ -357,6 +374,65 @@ export function importRoutes() {
         c.req.header("user-agent")?.slice(0, 500) ?? "scheduled-import",
     });
     return c.json(result, result.status === "published" ? 201 : 200);
+  });
+
+  /*
+   * The daily news agent's photo desk (owner 2026-12-19). Wikimedia throttles the shared cloud machines the agent runs
+   * on, so it looks photos up through this server instead. Bearer IMPORT_TOKEN, like everything here.
+   */
+  // GET /api/import/photos?q=<words> | ?category=<Commons category> — only photos that may be used as a cover.
+  app.get("/photos", async (c) => {
+    if (!authorized(c.req.header("authorization")))
+      throw new ApiError(401, "unauthorized", "Not allowed");
+    const q = c.req.query("q")?.trim().slice(0, 200);
+    const category = c.req.query("category")?.trim().replace(/^Category:/i, "").slice(0, 200);
+    if (!q && !category) throw new ApiError(400, "query_required", "Send q (search words) or category (a Commons category name)");
+    const fields = { prop: "imageinfo", iiprop: "extmetadata|size" };
+    const pages = await commonsQuery(
+      category
+        ? { generator: "categorymembers", gcmtitle: `Category:${category}`, gcmtype: "file", gcmlimit: "200", ...fields }
+        : { generator: "search", gsrnamespace: "6", gsrsearch: `${q} filetype:bitmap`, gsrlimit: "50", ...fields },
+      5,
+    );
+    if (!pages) throw commonsBusy();
+    const items = pages
+      .sort((x, y) => (x.index ?? 0) - (y.index ?? 0))
+      .flatMap((page) => {
+        const info = page.imageinfo?.[0];
+        if (!info || !/\.(jpe?g|png)$/i.test(page.title) || coverProblem(info)) return [];
+        return [
+          {
+            file: page.title,
+            licence: stripTags(info.extmetadata?.LicenseShortName?.value),
+            width: info.width,
+            height: info.height,
+            description: stripTags(info.extmetadata?.ImageDescription?.value).slice(0, 240),
+            preview: `${env.FRONTEND_URL}/api/import/photo?file=${encodeURIComponent(page.title)}`,
+          },
+        ];
+      })
+      .slice(0, 40);
+    return c.json({ items });
+  });
+
+  // GET /api/import/photo?file=File:… — a small preview of that Commons file, to look at before choosing it.
+  app.get("/photo", async (c) => {
+    if (!authorized(c.req.header("authorization")))
+      throw new ApiError(401, "unauthorized", "Not allowed");
+    const file = c.req.query("file")?.trim() ?? "";
+    if (!/^File:.{3,240}$/.test(file)) throw new ApiError(400, "file_required", "Send file=File:<exact Commons name>");
+    const pages = await commonsQuery({ titles: file, prop: "imageinfo", iiprop: "url", iiurlwidth: "640" }, 4);
+    if (!pages) throw commonsBusy();
+    const thumb = pages[0]?.imageinfo?.[0]?.thumburl;
+    if (!thumb) throw notFound("That Commons file wasn't found");
+    const url = new URL(thumb);
+    if (url.protocol !== "https:" || !IMAGE_HOSTS.has(url.hostname)) throw notFound("That Commons file wasn't found");
+    const res = await fetch(url, { headers: COMMONS_HEADERS, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    if (!res?.ok) throw commonsBusy();
+    return c.body(await res.arrayBuffer(), 200, {
+      "Content-Type": res.headers.get("content-type") ?? "image/jpeg",
+      "Cache-Control": "private, max-age=3600",
+    });
   });
 
   // GET /api/import/queue — the stories waiting to be published (titles and times).

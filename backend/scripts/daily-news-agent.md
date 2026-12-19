@@ -8,7 +8,7 @@ Work only with Bash, Read and Write. Do not use any connector or other tool, eve
 
 1. The publishing token is in the environment variable `WEBNEWSX_IMPORT_TOKEN`. Check that it is set with `[ -n "$WEBNEWSX_IMPORT_TOKEN" ] && echo set || echo missing`. If it is missing, stop and say so in one line. Never print the token, never write it into a file, never put it in a URL.
 2. Get today's date and time in India: `TZ=Asia/Kolkata date`. "Today" and "yesterday" below mean Indian time.
-3. Use this User-Agent for news sites: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36`. Use this one for Wikimedia (they ask for a descriptive one): `WebNewsX-editorial/1.0 (https://www.webnewsx.com)`.
+3. Use this User-Agent for news sites: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36`.
 4. If `https://www.webnewsx.com/api/feed/headlines` cannot be reached, stop and report it. If a news source cannot be reached, use the others.
 
 # 2. What the site already has
@@ -124,15 +124,17 @@ The file must be:
 - a JPEG or PNG photograph, landscape, at least 1200 px wide, and less than four times as wide as it is tall;
 - not used for another story in this batch.
 
-Finding files (Commons API, `https://commons.wikimedia.org/w/api.php`, always with `format=json&formatversion=2`):
+Finding files. Do not call Wikimedia yourself: it refuses most requests from the machine you run on. The site looks photos up for you. Both addresses need the header `Authorization: Bearer $WEBNEWSX_IMPORT_TOKEN`:
 
-- By category, which always works: `action=query&generator=categorymembers&gcmtitle=Category:<name>&gcmtype=file&gcmlimit=200&prop=imageinfo&iiprop=extmetadata|size`
-- By search: `action=query&generator=search&gsrnamespace=6&gsrsearch=<words> filetype:bitmap&gsrlimit=50&prop=imageinfo&iiprop=extmetadata|size`. Search often answers with an error saying it is too busy. Wait 6 seconds and try again, up to six times.
-- One file's details and a small preview: `action=query&titles=File:<name>&prop=imageinfo&iiprop=url|extmetadata|size&iiurlwidth=420`. The licence is `imageinfo[0].extmetadata.LicenseShortName.value` (strip HTML tags); the preview address is `imageinfo[0].thumburl`.
+- Search by words: `GET https://www.webnewsx.com/api/import/photos?q=<words>` (URL-encode the words).
+- List a Commons category: `GET https://www.webnewsx.com/api/import/photos?category=<category name>`, for example `category=Mangalore`.
+- Both answer `{"items":[{"file","licence","width","height","description","preview"}]}`, at most 40, and only files that already pass the licence, size and shape rules above. An empty list means nothing usable: try other words or another category.
+- A preview picture of one file: `GET https://www.webnewsx.com/api/import/photo?file=<File:name, URL-encoded>` (the same address as `preview`). Save it with `curl -o`.
+- A 503 answer means Commons is busy: wait 20 seconds and ask again, up to five times.
 
-Photographs by United States government staff (State Department, Army, Navy, Air Force, NASA) are public domain and are a rich source for world stories. For Indian places, try the place's own category first (for example `Category:Mangalore`, `Category:Udupi`, `Category:Vidhana Soudha`).
+Short, concrete searches work best ("Mangalore railway station", "Karnataka High Court", "Indian Navy ship"), and a place's own category is often better than a search (`Mangalore`, `Udupi`, `Vidhana Soudha`). Photographs by United States government staff (State Department, Army, Navy, Air Force, NASA) are public domain and are a rich source for world stories.
 
-Look at every photo before you use it: download the 420 px preview and open it with the Read tool. Accept it only if all of this is true:
+Look at every photo before you use it: download its preview and open it with the Read tool. Accept it only if all of this is true:
 
 - It is a photograph of the place, building, object or kind of scene the story is about. A general view is fine (the High Court building for a court ruling, a train at a coastal station for a rail story). Read the file's description to be sure what it shows.
 - It does not present a different event as this one. Never use a picture of some other accident, fire, protest, flood or attack.
@@ -168,7 +170,7 @@ Write each story to its own UTF-8 JSON file with Python (`json.dump(story, f, en
 2. Before the publish pass, read all your stories one last time against section 5. This is the only review they get.
 3. Publish pass. Send the stories without `dryRun`, least important first and the most important last, so the lead story is the newest on the site. Wait 20 seconds between stories. A 201 answer with `"status":"published"` and a `url` is success; do not send that story again. If a request fails with a network error, send the same story once more: the same title from the same account is never published twice.
 
-Use only this endpoint, and only for POST. Do not call any other address on webnewsx.com except the two feed addresses above. You cannot edit or remove a story after it is published, which is one more reason to drop anything doubtful before the publish pass.
+On webnewsx.com, use only the addresses named in these instructions: the two feed addresses, the two photo addresses, and this one for publishing. Call nothing else there. You cannot edit or remove a story after it is published, which is one more reason to drop anything doubtful before the publish pass.
 
 # 8. Report
 
