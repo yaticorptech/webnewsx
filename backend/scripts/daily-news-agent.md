@@ -124,11 +124,11 @@ The file must be:
 - a JPEG or PNG photograph, landscape, at least 1200 px wide, and less than four times as wide as it is tall;
 - not used for another story in this batch.
 
-Finding files. Do not call Wikimedia yourself: it refuses most requests from the machine you run on. The site looks photos up for you. Both addresses need the header `Authorization: Bearer $WEBNEWSX_IMPORT_TOKEN`:
+Finding files. Do not call Wikimedia yourself: it refuses most requests from the machine you run on. The site looks photos up for you. These addresses need the header `Authorization: Bearer $WEBNEWSX_IMPORT_TOKEN`:
 
 - Search by words: `GET https://www.webnewsx.com/api/import/photos?q=<words>` (URL-encode the words).
 - List a Commons category: `GET https://www.webnewsx.com/api/import/photos?category=<category name>`, for example `category=Mangalore`.
-- Both answer `{"items":[{"file","licence","width","height","description","preview"}]}`, at most 40, and only files that already pass the licence, size and shape rules above. An empty list means nothing usable: try other words or another category.
+- Search and category both answer `{"items":[{"file","licence","width","height","description","preview"}]}`, at most 40, and only files that already pass the licence, size and shape rules above. An empty list means nothing usable: try other words or another category.
 - A preview picture of one file: `GET https://www.webnewsx.com/api/import/photo?file=<File:name, URL-encoded>` (the same address as `preview`). Save it with `curl -o`.
 - A 503 answer means Commons is busy: wait 20 seconds and ask again, up to five times.
 
