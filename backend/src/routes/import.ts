@@ -388,15 +388,20 @@ export function importRoutes() {
     const category = c.req.query("category")?.trim().replace(/^Category:/i, "").slice(0, 200);
     if (!q && !category) throw new ApiError(400, "query_required", "Send q (search words) or category (a Commons category name)");
     const fields = { prop: "imageinfo", iiprop: "extmetadata|size" };
-    const pages = await commonsQuery(
-      category
-        ? { generator: "categorymembers", gcmtitle: `Category:${category}`, gcmtype: "file", gcmlimit: "200", ...fields }
-        : { generator: "search", gsrnamespace: "6", gsrsearch: `${q} filetype:bitmap`, gsrlimit: "50", ...fields },
-      5,
-    );
+    let pages: CommonsPage[] | null;
+    if (category) {
+      pages = await commonsQuery({ generator: "categorymembers", gcmtitle: `Category:${category}`, gcmtype: "file", gcmlimit: "200", ...fields }, 5);
+    } else {
+      // Free photos are rare among the first 50 hits, so one search asks only for files marked CC0 / public domain
+      // (their structured data), and a plain one catches the free files that carry the licence only as a template.
+      const search = (words: string) => commonsQuery({ generator: "search", gsrnamespace: "6", gsrsearch: `${words} filetype:bitmap`, gsrlimit: "50", ...fields }, 4);
+      const [marked, plain] = await Promise.all([search(`${q} haswbstatement:P275=Q6938433|P6216=Q19652`), search(q ?? "")]);
+      const byRank = (list: CommonsPage[] | null) => [...(list ?? [])].sort((x, y) => (x.index ?? 0) - (y.index ?? 0));
+      const seen = new Set<string>();
+      pages = marked || plain ? [...byRank(marked), ...byRank(plain)].filter((page) => !seen.has(page.title) && seen.add(page.title)) : null;
+    }
     if (!pages) throw commonsBusy();
     const items = pages
-      .sort((x, y) => (x.index ?? 0) - (y.index ?? 0))
       .flatMap((page) => {
         const info = page.imageinfo?.[0];
         if (!info || !/\.(jpe?g|png)$/i.test(page.title) || coverProblem(info)) return [];
